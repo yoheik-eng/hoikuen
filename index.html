@@ -18,6 +18,7 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
+<p id="source"></p>
 <p id="msg"></p><button id="toggle" type="button">一覧で見る</button>
 <p>丸の色は推奨度です。緑: 60点以上、黄: 45〜59点、赤: 44点以下、灰: 月齢の対象外。黒の点線の枠は空きが不足、青は自宅です。</p>
 <div id="map"></div>
@@ -105,5 +106,17 @@ function render(){
 $('toggle').onclick=()=>{const toList=$('list').hidden;$('list').hidden=!toList;$('map').hidden=toList;$('toggle').textContent=toList?'地図で見る':'一覧で見る';if(!toList&&map)map.invalidateSize()};
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
 fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
-fetch('data/nurseries.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)rows=parse(t)}).catch(()=>{}).finally(render);
+let loaded;
+async function load(){
+ const month=$('entry').value.slice(0,7);
+ try{
+  const r=await fetch('data/index.json',{cache:'no-cache'}),idx=r.ok?await r.json():{};
+  const use=idx[month]?month:idx.default,path=use?`data/m/${use}.csv`:'data/nurseries.csv';
+  const c=await fetch(path,{cache:'no-cache'});if(c.ok)rows=parse(await c.text());
+  $('source').textContent=!use?'':`空き枠の出典: ${idx[use]}`+(use===month?'':'（選んだ入園月の数字は未掲載のため、別の月を表示）');
+ }catch(e){$('source').textContent='空き状況を読み込めませんでした。'}
+ render();
+}
+$('entry').addEventListener('change',load);
+load();
 </script></html>
