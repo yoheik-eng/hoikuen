@@ -1,0 +1,50 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>幸区 保育園さがし</title>
+<style>
+:root{--bg:#f7faf9;--fg:#173b36;--line:#c5d8d3;--ok:#0d7565;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10211e;--fg:#e4f0ed;--line:#33524c;--ok:#6bd0bd}}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 sans-serif;max-width:40rem;margin:auto;padding:1rem}
+input,button{font:inherit;padding:.3rem;max-width:100%}label{display:block;margin:.5rem 0}
+li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0}b{color:var(--ok)}.no{opacity:.6}
+</style>
+<h1>幸区 保育園さがし</h1>
+<label>生年月日 <input type="date" id="birth"></label>
+<label>入園日 <input type="date" id="entry" value="2027-04-01"></label>
+<label><input type="checkbox" id="twin"> 双子で同じ園を希望</label>
+<label>自宅（緯度,経度） <input id="home" placeholder="地図アプリからコピー"></label>
+<label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
+<p id="msg"></p><ul id="list"></ul>
+<script>
+const $=id=>document.getElementById(id);let rows=[];
+const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
+['birth','entry','home'].forEach(k=>{const v=store(k);if(v)$(k).value=v});
+function parse(t){const [h,...r]=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(l=>l.split(','));return r.map(c=>Object.fromEntries(h.map((k,i)=>[k,c[i]||''])))}
+function km(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return Math.hypot(x,y)*6371}
+function judge(n,birth,entry){
+ const b=new Date(birth),e=new Date(entry);
+ const fy=e.getMonth()<3?e.getFullYear()-1:e.getFullYear();
+ const cls=Math.max(0,fy-b.getFullYear()-(birth.slice(5)>'04-01'?1:0));
+ const days=(e-b)/864e5+1;let m,why='';
+ if(m=n.age.match(/(\d+)日/)){if(days<+m[1])why=`${n.age}（入園日は生後${days}日目）`}
+ else if(m=n.age.match(/(\d+)か月/)){const d=new Date(b);d.setMonth(d.getMonth()+ +m[1]);if(e<d)why=`月齢が足りません（${n.age}）`}
+ else if(m=n.age.match(/(\d+)歳/)){if(cls<+m[1])why=`${n.age}の園です`}
+ else why='受入年齢を確認してください';
+ return{why,cls,slot:n['c'+cls]}
+}
+function render(){
+ ['birth','entry','home'].forEach(k=>store(k,$(k).value));
+ if(!rows.length){$('msg').textContent='CSVを選ぶと園の一覧が出ます。';return}
+ if(!$('birth').value||!$('entry').value){$('msg').textContent='生年月日と入園日を入力してください。';$('list').replaceChildren();return}
+ const h=$('home').value.split(',').map(Number),has=h.length==2&&h.every(x=>x);
+ const list=rows.map(n=>({...n,...judge(n,$('birth').value,$('entry').value),d:has&&+n.lat?km(h[0],h[1],+n.lat,+n.lng):null}))
+  .sort((a,b)=>!!a.why-!!b.why||(a.d??99)-(b.d??99));
+ const need=$('twin').checked?2:1;
+ $('msg').textContent=`月齢の条件に合う園 ${list.filter(n=>!n.why).length} / ${list.length}`;
+ $('list').replaceChildren(...list.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
+  const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
+  const t=document.createElement('b');t.textContent=n.name;
+  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,n.why].filter(Boolean).join('、'));return li}))
+}
+document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
+fetch('data/nurseries.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)rows=parse(t)}).catch(()=>{}).finally(render);
+</script></html>
