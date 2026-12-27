@@ -14,26 +14,37 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>自宅（緯度,経度） <input id="home" placeholder="地図アプリからコピー"></label>
 <label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
+<label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
 <p id="msg"></p><ul id="list"></ul>
 <script>
 const $=id=>document.getElementById(id);let rows=[],ranks={};
 const key=s=>s.normalize('NFKC').replace(/\(.*?\)|\s|株式会社/g,'');
 function chance(n){
- const r=ranks[key(n.name)];if(!r||n.cls>1)return'下限ランク: データなし';
- const v=r['r'+n.cls];if(!v||v==='-')return'下限ランク: 内定者なし';
+ const r=ranks[key(n.name)];if(!r||n.cls>1)return['下限ランク: データなし',12];
+ const v=r['r'+n.cls];if(!v||v==='-')return['下限ランク: 内定者なし',12];
  let t=`昨年4月の下限: ${v}`;const me=$('rank').value;
- if(v==='受入枠内'||v==='Hランク以下')return t+'（入りやすい傾向）';
+ if(v==='受入枠内'||v==='Hランク以下')return[t+'（入りやすい傾向）',25];
  const m=v.match(/^([A-H])-(\d+)(?:-(\d+)|以上)/);
- if(!m||!me||!$('idx').value)return t;
+ if(!m)return[t,12];
+ const base=[t,{A:8,B:15}[m[1]]||20];
+ if(!me||!$('idx').value)return base;
  let c=m[1].charCodeAt(0)-me.charCodeAt(0)||+$('idx').value-+m[2];
- if(!c&&m[3]===undefined)return t+'（要確認）';
- if(!c){if(!$('adj').value)return t;c=+$('adj').value-+m[3]}
- return t+(c>0?'（下限を上回る）':c<0?'（下限に届かない）':'（下限と同じ）')
+ if(!c&&m[3]===undefined)return[t+'（要確認）',12];
+ if(!c){if(!$('adj').value)return base;c=+$('adj').value-+m[3]}
+ return c>0?[t+'（下限を上回る）',25]:c<0?[t+'（下限に届かない）',0]:[t+'（下限と同じ）',12]
 }
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
 ['birth','entry','home','rank','idx','adj'].forEach(k=>{const v=store(k);if(v)$(k).value=v});
 function parse(t){const [h,...r]=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(l=>l.split(','));return r.map(c=>Object.fromEntries(h.map((k,i)=>[k,c[i]||''])))}
 function km(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return Math.hypot(x,y)*6371}
+const small=/小規模園|ことり|優祥会|エンジェルナーサリー|ヤクルト|さくらんぼ|あゆみ|ぷらむ|ぶれあ|こあらっこ|ピュアリー|ひまわり2|アネックス|さいわい保育園$/;
+function score(n,need){
+ const [text,e]=chance(n),ok=n.slot!==''&&+n.slot>=need;
+ const dist=n.d===null?0:Math.round(50*Math.max(0,1-n.d/2)),ease=ok?e:0;
+ const later=small.test(key(n.name))?0:10,ext=store('ext:'+n.name)==='1'?8:0,yard=store('yard:'+n.name)==='1'?7:0;
+ return{...n,text,total:dist+ease+later+ext+yard,why2:`内訳: 距離${dist}/50、入りやすさ${ease}/25、3歳以降${later}/10、延長保育${ext}/8、園庭${yard}/7`}
+}
+function check(n,k,label){const l=document.createElement('label'),c=document.createElement('input');l.style.display='inline-block';l.style.marginRight='1rem';c.type='checkbox';c.checked=store(k+':'+n.name)==='1';c.onchange=()=>store(k+':'+n.name,c.checked?'1':'0');l.append(c,label);return l}
 function judge(n,birth,entry){
  const b=new Date(birth),e=new Date(entry);
  const fy=e.getMonth()<3?e.getFullYear()-1:e.getFullYear();
@@ -51,13 +62,16 @@ function render(){
  if(!$('birth').value||!$('entry').value){$('msg').textContent='生年月日と入園日を入力してください。';$('list').replaceChildren();return}
  const h=$('home').value.split(',').map(Number),has=h.length==2&&h.every(x=>x);
  const list=rows.map(n=>({...n,...judge(n,$('birth').value,$('entry').value),d:has&&+n.lat?km(h[0],h[1],+n.lat,+n.lng):null}))
-  .sort((a,b)=>!!a.why-!!b.why||(a.d??99)-(b.d??99));
+  ;
  const need=$('twin').checked?2:1;
+ const sorted=list.map(n=>score(n,need)).sort((a,b)=>!!a.why-!!b.why||($('order').value==='d'?0:b.total-a.total)||(a.d??99)-(b.d??99));
  $('msg').textContent=`月齢の条件に合う園 ${list.filter(n=>!n.why).length} / ${list.length}`;
- $('list').replaceChildren(...list.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
+ $('list').replaceChildren(...sorted.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
   const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
-  const t=document.createElement('b');t.textContent=n.name;
-  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,chance(n),n.why].filter(Boolean).join('、'));return li}))
+  const t=document.createElement('b');t.textContent=n.why?n.name:`${n.name}　${n.total}点`;
+  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
+  if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'))}
+  return li}))
 }
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
 fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
