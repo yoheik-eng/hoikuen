@@ -1,6 +1,9 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>幸区 保育園さがし</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
+#map{height:65vh;margin:.5rem 0}.leaflet-popup-content{color:#173b36}.leaflet-popup-content b{color:#0d7565}
 :root{--bg:#f7faf9;--fg:#173b36;--line:#c5d8d3;--ok:#0d7565;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#10211e;--fg:#e4f0ed;--line:#33524c;--ok:#6bd0bd}}
 body{background:var(--bg);color:var(--fg);font:16px/1.6 sans-serif;max-width:40rem;margin:auto;padding:1rem}
@@ -15,7 +18,10 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
-<p id="msg"></p><ul id="list"></ul>
+<p id="msg"></p><button id="toggle" type="button">一覧で見る</button>
+<p>緑: 申込対象で空きあり、橙: 空きが不足、灰: 月齢の対象外、青: 自宅。丸の数字は推奨度です。</p>
+<div id="map"></div>
+<ul id="list" hidden></ul>
 <script>
 const $=id=>document.getElementById(id);let rows=[],ranks={};
 const key=s=>s.normalize('NFKC').replace(/\(.*?\)|\s|株式会社/g,'');
@@ -51,6 +57,20 @@ function ageText(birth,entry){
  let m=0;while(add(m+1)<=e)m++;
  return`入園日時点の月齢: ${m}か月${(e-add(m))/864e5}日（生後${(e-b)/864e5+1}日目）。`
 }
+let map,layer,fitted=false;
+function drawMap(items,h,has,need){
+ if(!window.L){$('map').textContent='地図を読み込めませんでした。一覧に切り替えてください。';return}
+ if(!map){map=L.map('map').setView([35.545,139.69],14);
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',maxZoom:18}).addTo(map);
+  layer=L.layerGroup().addTo(map)}
+ layer.clearLayers();
+ items.forEach((n,i)=>{if(!+n.lat||!+n.lng)return;
+  const color=n.why?'#888':n.slot!==''&&+n.slot>=need?'#0d7565':'#c46a00';
+  const pop=$('list').children[i].cloneNode(true);pop.querySelectorAll('label').forEach(x=>x.remove());
+  const m=L.circleMarker([+n.lat,+n.lng],{radius:n.why?6:13,color,fillOpacity:.8}).bindPopup(pop.innerHTML).addTo(layer);
+  if(!n.why)m.bindTooltip(String(n.total),{permanent:true,direction:'center'})});
+ if(has){L.circleMarker(h,{radius:9,color:'#1f5fd0',fillOpacity:1}).bindPopup('自宅').addTo(layer);if(!fitted){map.setView(h,14);fitted=true}}
+}
 function judge(n,birth,entry){
  const b=new Date(birth),e=new Date(entry);
  const fy=e.getMonth()<3?e.getFullYear()-1:e.getFullYear();
@@ -77,8 +97,10 @@ function render(){
   const t=document.createElement('b');t.textContent=n.why?n.name:`${n.name}　${n.total}点`;
   li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`受入年齢 ${n.age||'不明'}`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
   if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'))}
-  return li}))
+  return li}));
+ drawMap(sorted,h,has,need);
 }
+$('toggle').onclick=()=>{const toList=$('list').hidden;$('list').hidden=!toList;$('map').hidden=toList;$('toggle').textContent=toList?'地図で見る':'一覧で見る';if(!toList&&map)map.invalidateSize()};
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
 fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
 fetch('data/nurseries.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)rows=parse(t)}).catch(()=>{}).finally(render);
