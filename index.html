@@ -12,12 +12,26 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>入園日 <input type="date" id="entry" value="2027-04-01"></label>
 <label><input type="checkbox" id="twin"> 双子で同じ園を希望</label>
 <label>自宅（緯度,経度） <input id="home" placeholder="地図アプリからコピー"></label>
+<label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <p id="msg"></p><ul id="list"></ul>
 <script>
-const $=id=>document.getElementById(id);let rows=[];
+const $=id=>document.getElementById(id);let rows=[],ranks={};
+const key=s=>s.normalize('NFKC').replace(/\(.*?\)|\s|株式会社/g,'');
+function chance(n){
+ const r=ranks[key(n.name)];if(!r||n.cls>1)return'下限ランク: データなし';
+ const v=r['r'+n.cls];if(!v||v==='-')return'下限ランク: 内定者なし';
+ let t=`昨年4月の下限: ${v}`;const me=$('rank').value;
+ if(v==='受入枠内'||v==='Hランク以下')return t+'（入りやすい傾向）';
+ const m=v.match(/^([A-H])-(\d+)(?:-(\d+)|以上)/);
+ if(!m||!me||!$('idx').value)return t;
+ let c=m[1].charCodeAt(0)-me.charCodeAt(0)||+$('idx').value-+m[2];
+ if(!c&&m[3]===undefined)return t+'（要確認）';
+ if(!c){if(!$('adj').value)return t;c=+$('adj').value-+m[3]}
+ return t+(c>0?'（下限を上回る）':c<0?'（下限に届かない）':'（下限と同じ）')
+}
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
-['birth','entry','home'].forEach(k=>{const v=store(k);if(v)$(k).value=v});
+['birth','entry','home','rank','idx','adj'].forEach(k=>{const v=store(k);if(v)$(k).value=v});
 function parse(t){const [h,...r]=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(l=>l.split(','));return r.map(c=>Object.fromEntries(h.map((k,i)=>[k,c[i]||''])))}
 function km(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return Math.hypot(x,y)*6371}
 function judge(n,birth,entry){
@@ -32,7 +46,7 @@ function judge(n,birth,entry){
  return{why,cls,slot:n['c'+cls]}
 }
 function render(){
- ['birth','entry','home'].forEach(k=>store(k,$(k).value));
+ ['birth','entry','home','rank','idx','adj'].forEach(k=>store(k,$(k).value));
  if(!rows.length){$('msg').textContent='CSVを選ぶと園の一覧が出ます。';return}
  if(!$('birth').value||!$('entry').value){$('msg').textContent='生年月日と入園日を入力してください。';$('list').replaceChildren();return}
  const h=$('home').value.split(',').map(Number),has=h.length==2&&h.every(x=>x);
@@ -43,8 +57,9 @@ function render(){
  $('list').replaceChildren(...list.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
   const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
   const t=document.createElement('b');t.textContent=n.name;
-  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,n.why].filter(Boolean).join('、'));return li}))
+  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,chance(n),n.why].filter(Boolean).join('、'));return li}))
 }
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
+fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
 fetch('data/nurseries.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)rows=parse(t)}).catch(()=>{}).finally(render);
 </script></html>
