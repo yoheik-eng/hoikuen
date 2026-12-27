@@ -45,6 +45,12 @@ function score(n,need){
  return{...n,text,total:dist+ease+later+ext+yard,why2:`内訳: 距離${dist}/50、入りやすさ${ease}/25、3歳以降${later}/10、延長保育${ext}/8、園庭${yard}/7`}
 }
 function check(n,k,label){const l=document.createElement('label'),c=document.createElement('input');l.style.display='inline-block';l.style.marginRight='1rem';c.type='checkbox';c.checked=store(k+':'+n.name)==='1';c.onchange=()=>store(k+':'+n.name,c.checked?'1':'0');l.append(c,label);return l}
+function ageText(birth,entry){
+ const b=new Date(birth),e=new Date(entry);if(e<b)return'';
+ const add=m=>{const d=new Date(b);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+m);d.setUTCDate(Math.min(b.getUTCDate(),new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d};
+ let m=0;while(add(m+1)<=e)m++;
+ return`入園日時点の月齢: ${m}か月${(e-add(m))/864e5}日（生後${(e-b)/864e5+1}日目）。`
+}
 function judge(n,birth,entry){
  const b=new Date(birth),e=new Date(entry);
  const fy=e.getMonth()<3?e.getFullYear()-1:e.getFullYear();
@@ -65,11 +71,11 @@ function render(){
   ;
  const need=$('twin').checked?2:1;
  const sorted=list.map(n=>score(n,need)).sort((a,b)=>!!a.why-!!b.why||($('order').value==='d'?0:b.total-a.total)||(a.d??99)-(b.d??99));
- $('msg').textContent=`月齢の条件に合う園 ${list.filter(n=>!n.why).length} / ${list.length}`;
+ $('msg').textContent=ageText($('birth').value,$('entry').value)+`月齢の条件に合う園 ${list.filter(n=>!n.why).length} / ${list.length}`;
  $('list').replaceChildren(...sorted.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
   const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
   const t=document.createElement('b');t.textContent=n.why?n.name:`${n.name}　${n.total}点`;
-  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
+  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`受入年齢 ${n.age||'不明'}`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
   if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'))}
   return li}))
 }
