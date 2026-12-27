@@ -19,7 +19,7 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
 <p id="msg"></p><button id="toggle" type="button">一覧で見る</button>
-<p>緑: 申込対象で空きあり、橙: 空きが不足、灰: 月齢の対象外、青: 自宅。丸の数字は推奨度です。</p>
+<p>丸の色は推奨度です。緑: 60点以上、黄: 45〜59点、赤: 44点以下、灰: 月齢の対象外。黒の点線の枠は空きが不足、青は自宅です。</p>
 <div id="map"></div>
 <ul id="list" hidden></ul>
 <script>
@@ -65,10 +65,12 @@ function drawMap(items,h,has,need){
   layer=L.layerGroup().addTo(map)}
  layer.clearLayers();
  items.forEach((n,i)=>{if(!+n.lat||!+n.lng)return;
-  const color=n.why?'#888':n.slot!==''&&+n.slot>=need?'#0d7565':'#c46a00';
+  const color=n.why?'#8a8a8a':n.total>=60?'#0b7a43':n.total>=45?'#f2b705':'#c0392b';
+  const short=!n.why&&!(n.slot!==''&&+n.slot>=need),size=n.why?14:30;
   const pop=$('list').children[i].cloneNode(true);pop.querySelectorAll('label').forEach(x=>x.remove());
-  const m=L.circleMarker([+n.lat,+n.lng],{radius:n.why?6:13,color,fillOpacity:.8}).bindPopup(pop.innerHTML).addTo(layer);
-  if(!n.why)m.bindTooltip(String(n.total),{permanent:true,direction:'center'})});
+  const dot=document.createElement('div');dot.textContent=n.why?'':n.total;
+  dot.style.cssText=`box-sizing:border-box;width:${size}px;height:${size}px;border-radius:50%;background:${color};color:${color==='#f2b705'?'#000':'#fff'};border:2px ${short?'dashed #000':'solid #fff'};text-align:center;font:bold 13px/${size-4}px sans-serif`;
+  L.marker([+n.lat,+n.lng],{icon:L.divIcon({html:dot,className:'',iconSize:[size,size]}),zIndexOffset:n.why?0:n.total*10}).bindPopup(pop.innerHTML).addTo(layer)});
  if(has){L.circleMarker(h,{radius:9,color:'#1f5fd0',fillOpacity:1}).bindPopup('自宅').addTo(layer);if(!fitted){map.setView(h,14);fitted=true}}
 }
 function judge(n,birth,entry){
