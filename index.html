@@ -18,6 +18,14 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
+<fieldset><legend>絞り込み</legend>
+<label><input type="checkbox" id="fAge"> 月齢の条件に合う園だけ</label>
+<label><input type="checkbox" id="fSlot"> 空きが足りる園だけ</label>
+<label><input type="checkbox" id="fLater"> 3歳以降向けの受入もある園だけ（簡易判定）</label>
+<label><input type="checkbox" id="fExt"> 延長保育あり（登録した園だけ）</label>
+<label><input type="checkbox" id="fYard"> 園庭あり（登録した園だけ）</label>
+<label>距離 <select id="fDist"><option value="">指定なし</option><option value="0.5">500m以内</option><option value="1">1km以内</option><option value="1.5">1.5km以内</option><option value="2">2km以内</option></select></label>
+</fieldset>
 <p id="source"></p>
 <p id="msg"></p><button id="toggle" type="button">一覧で見る</button>
 <p>丸の色は推奨度です。緑: 60点以上、黄: 45〜59点、赤: 44点以下、灰: 月齢の対象外。黒の点線の枠は空きが不足、青は自宅です。</p>
@@ -68,7 +76,7 @@ function drawMap(items,h,has,need){
  items.forEach((n,i)=>{if(!+n.lat||!+n.lng)return;
   const color=n.why?'#8a8a8a':n.total>=60?'#0b7a43':n.total>=45?'#f2b705':'#c0392b';
   const short=!n.why&&!(n.slot!==''&&+n.slot>=need),size=n.why?14:30;
-  const pop=$('list').children[i].cloneNode(true);pop.querySelectorAll('label').forEach(x=>x.remove());
+  const pop=$('list').children[i].cloneNode(true);pop.querySelectorAll('details').forEach(x=>x.remove());
   const dot=document.createElement('div');dot.textContent=n.why?'':n.total;
   dot.style.cssText=`box-sizing:border-box;width:${size}px;height:${size}px;border-radius:50%;background:${color};color:${color==='#f2b705'?'#000':'#fff'};border:2px ${short?'dashed #000':'solid #fff'};text-align:center;font:bold 13px/${size-4}px sans-serif`;
   L.marker([+n.lat,+n.lng],{icon:L.divIcon({html:dot,className:'',iconSize:[size,size]}),zIndexOffset:n.why?0:n.total*10}).bindPopup(pop.innerHTML).addTo(layer)});
@@ -95,18 +103,32 @@ function render(){
  const need=$('twin').checked?2:1;
  const sorted=list.map(n=>score(n,need)).sort((a,b)=>!!a.why-!!b.why||($('order').value==='d'?0:b.total-a.total)||(a.d??99)-(b.d??99));
  $('msg').textContent=ageText($('birth').value,$('entry').value)+`月齢の条件に合う園 ${list.filter(n=>!n.why).length} / ${list.length}`;
- $('list').replaceChildren(...sorted.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
+ const shown=sorted.filter(n=>match(n,need));
+ $('msg').textContent+=`、絞り込み後の表示 ${shown.length}園`;
+ $('list').replaceChildren(...shown.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
   const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
   const t=document.createElement('b');t.textContent=n.why?n.name:`${n.name}　${n.total}点`;
   li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`受入年齢 ${n.age||'不明'}`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
-  if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'))}
+  if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,register(n))}
   return li}));
- drawMap(sorted,h,has,need);
+ drawMap(shown,h,has,need);
 }
 $('toggle').onclick=()=>{const toList=$('list').hidden;$('list').hidden=!toList;$('map').hidden=toList;$('toggle').textContent=toList?'地図で見る':'一覧で見る';if(!toList&&map)map.invalidateSize()};
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
 fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
 let loaded;
+const opened=new Set();
+function match(n,need){
+ return!($('fAge').checked&&n.why)&&!($('fSlot').checked&&!(n.slot!==''&&+n.slot>=need))
+  &&!($('fLater').checked&&small.test(key(n.name)))&&!($('fExt').checked&&store('ext:'+n.name)!=='1')
+  &&!($('fYard').checked&&store('yard:'+n.name)!=='1')&&!($('fDist').value&&!(n.d!==null&&n.d<=+$('fDist').value))
+}
+function register(n){
+ const d=document.createElement('details'),t=document.createElement('summary');
+ t.textContent='調べた情報を登録'+(store('ext:'+n.name)==='1'?'・延長保育あり':'')+(store('yard:'+n.name)==='1'?'・園庭あり':'');
+ d.open=opened.has(n.name);d.ontoggle=()=>d.open?opened.add(n.name):opened.delete(n.name);
+ d.append(t,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'));return d
+}
 async function load(){
  const month=$('entry').value.slice(0,7);
  try{
