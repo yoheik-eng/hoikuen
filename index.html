@@ -15,6 +15,7 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label>入園日 <input type="date" id="entry" value="2027-04-01"></label>
 <label><input type="checkbox" id="twin"> 双子で同じ園を希望</label>
 <label>自宅（緯度,経度） <input id="home" placeholder="地図アプリからコピー"></label>
+<button type="button" id="geo">現在地を自宅に設定</button> <span id="geoMsg">自宅にいるときに押してください。</span>
 <label>世帯のランク <select id="rank"><option value="">未指定</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option></select> 指数 <input type="number" id="idx" style="width:4rem"> 調整点 <input type="number" id="adj" style="width:4rem"></label>
 <label>空き状況CSV <input type="file" id="file" accept=".csv"></label>
 <label>並び順 <select id="order"><option value="s">推奨度順</option><option value="d">距離順</option></select></label>
@@ -22,7 +23,7 @@ li{border-top:1px solid var(--line);padding:.6rem 0;list-style:none}ul{padding:0
 <label><input type="checkbox" id="fAge"> 月齢の条件に合う園だけ</label>
 <label><input type="checkbox" id="fSlot"> 空きが足りる園だけ</label>
 <label><input type="checkbox" id="fLater"> 3歳以降向けの受入もある園だけ（簡易判定）</label>
-<label><input type="checkbox" id="fExt"> 延長保育あり（登録した園だけ）</label>
+<label><input type="checkbox" id="fExt"> 延長保育あり（利用案内の掲載による）</label>
 <label><input type="checkbox" id="fYard"> 園庭あり（登録した園だけ）</label>
 <label>距離 <select id="fDist"><option value="">指定なし</option><option value="0.5">500m以内</option><option value="1">1km以内</option><option value="1.5">1.5km以内</option><option value="2">2km以内</option></select></label>
 </fieldset>
@@ -53,10 +54,13 @@ const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorag
 function parse(t){const [h,...r]=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(l=>l.split(','));return r.map(c=>Object.fromEntries(h.map((k,i)=>[k,c[i]||''])))}
 function km(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return Math.hypot(x,y)*6371}
 const small=/小規模園|ことり|優祥会|エンジェルナーサリー|ヤクルト|さくらんぼ|あゆみ|ぷらむ|ぶれあ|こあらっこ|ピュアリー|ひまわり2|アネックス|さいわい保育園$/;
+// 令和9年度利用案内（幸区）より。かっこ書きの掲載がない施設は「なし」
+const noExt=/幸ぷらむ|保育室あゆみ|保育室さくらんぼ/,until19=/ヤクルト|鹿島田幼稚園|小峰/;
+const extOf=n=>noExt.test(key(n.name))?'':until19.test(key(n.name))?'19:00':'20:00';
 function score(n,need){
  const [text,e]=chance(n),ok=n.slot!==''&&+n.slot>=need;
  const dist=n.d===null?0:Math.round(50*Math.max(0,1-n.d/2)),ease=ok?e:0;
- const later=small.test(key(n.name))?0:10,ext=store('ext:'+n.name)==='1'?8:0,yard=store('yard:'+n.name)==='1'?7:0;
+ const later=small.test(key(n.name))?0:10,ext=extOf(n)?8:0,yard=store('yard:'+n.name)==='1'?7:0;
  return{...n,text,total:dist+ease+later+ext+yard,why2:`内訳: 距離${dist}/50、入りやすさ${ease}/25、3歳以降${later}/10、延長保育${ext}/8、園庭${yard}/7`}
 }
 function check(n,k,label){const l=document.createElement('label'),c=document.createElement('input');l.style.display='inline-block';l.style.marginRight='1rem';c.type='checkbox';c.checked=store(k+':'+n.name)==='1';c.onchange=()=>store(k+':'+n.name,c.checked?'1':'0');l.append(c,label);return l}
@@ -108,26 +112,35 @@ function render(){
  $('list').replaceChildren(...shown.map(n=>{const li=document.createElement('li');if(n.why)li.className='no';
   const slot=n.slot===''?'枠の記載なし':+n.slot>=need?`空き${n.slot}枠`:`空き${n.slot}枠（${need}枠に不足）`;
   const t=document.createElement('b');t.textContent=n.why?n.name:`${n.name}　${n.total}点`;
-  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`受入年齢 ${n.age||'不明'}`,`${n.cls}歳児クラス ${slot}`,n.text,n.why].filter(Boolean).join('、'));
+  li.append(t,document.createElement('br'),[n.d===null?'距離不明':`直線${n.d.toFixed(2)}km`,`受入年齢 ${n.age||'不明'}`,`${n.cls}歳児クラス ${slot}`,extOf(n)?`延長保育 ～${extOf(n)}`:'延長保育の掲載なし',n.text,n.why].filter(Boolean).join('、'));
   if(!n.why){const sm=document.createElement('div');sm.textContent=n.why2;li.append(sm,register(n))}
   return li}));
  drawMap(shown,h,has,need);
 }
 $('toggle').onclick=()=>{const toList=$('list').hidden;$('list').hidden=!toList;$('map').hidden=toList;$('toggle').textContent=toList?'地図で見る':'一覧で見る';if(!toList&&map)map.invalidateSize()};
+$('geo').onclick=()=>{
+ if(!navigator.geolocation){$('geoMsg').textContent='このブラウザでは取得できません。';return}
+ $('geoMsg').textContent='取得中…';
+ navigator.geolocation.getCurrentPosition(p=>{
+  $('home').value=p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);
+  $('geoMsg').textContent=`設定しました（誤差の目安 約${Math.round(p.coords.accuracy)}m）`;
+  fitted=false;render();
+ },e=>{$('geoMsg').textContent=e.code===1?'位置情報の利用が許可されていません。ブラウザの設定を確認してください。':'現在地を取得できませんでした。'},{enableHighAccuracy:true,timeout:15000})
+};
 document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0])rows=parse(await e.target.files[0].text());render()});
 fetch('data/ranks.csv').then(r=>r.ok?r.text():'').then(t=>{if(t)parse(t).forEach(x=>ranks[key(x.name)]=x)}).catch(()=>{}).finally(render);
 let loaded;
 const opened=new Set();
 function match(n,need){
  return!($('fAge').checked&&n.why)&&!($('fSlot').checked&&!(n.slot!==''&&+n.slot>=need))
-  &&!($('fLater').checked&&small.test(key(n.name)))&&!($('fExt').checked&&store('ext:'+n.name)!=='1')
+  &&!($('fLater').checked&&small.test(key(n.name)))&&!($('fExt').checked&&!extOf(n))
   &&!($('fYard').checked&&store('yard:'+n.name)!=='1')&&!($('fDist').value&&!(n.d!==null&&n.d<=+$('fDist').value))
 }
 function register(n){
  const d=document.createElement('details'),t=document.createElement('summary');
- t.textContent='調べた情報を登録'+(store('ext:'+n.name)==='1'?'・延長保育あり':'')+(store('yard:'+n.name)==='1'?'・園庭あり':'');
+ t.textContent='調べた情報を登録'+(store('yard:'+n.name)==='1'?'・園庭あり':'');
  d.open=opened.has(n.name);d.ontoggle=()=>d.open?opened.add(n.name):opened.delete(n.name);
- d.append(t,check(n,'ext','延長保育あり'),check(n,'yard','園庭あり'));return d
+ d.append(t,check(n,'yard','園庭あり'));return d
 }
 async function load(){
  const month=$('entry').value.slice(0,7);
